@@ -41,11 +41,10 @@ Todo pasa por funciones SQL que comprueban el PIN (hash bcrypt) o el token del o
 
 ### 2. GitHub Pages
 
-1. En el repo: **Settings → Pages → Source: GitHub Actions**.
-2. **Settings → Secrets and variables → Actions → pestaña Variables**, crea:
-   - `VITE_SUPABASE_URL`: la Project URL.
-   - `VITE_SUPABASE_ANON_KEY`: la clave anon (es pública por diseño; la seguridad la dan las funciones SQL).
-3. **Actions → Deploy a GitHub Pages → Run workflow** (o haz cualquier push a `main`).
+1. Pon la Project URL y la clave pública (anon o publishable) en `.env.production`.
+   Es pública por diseño; la seguridad la dan las funciones SQL. **Nunca** pongas la `service_role`/secret key.
+2. En el repo: **Settings → Pages → Source: GitHub Actions**.
+3. Haz push a `main` (o **Actions → Deploy a GitHub Pages → Run workflow**).
 
 La web quedará en `https://<tu-usuario>.github.io/sorteo-secreto/`.
 
@@ -53,8 +52,7 @@ La web quedará en `https://<tu-usuario>.github.io/sorteo-secreto/`.
 
 ```bash
 npm install
-cp .env.example .env.local   # opcional: sin esto, modo demo
-npm run dev
+npm run dev   # en desarrollo usa el modo demo salvo que crees .env.development.local
 ```
 
 ```bash
