@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 export function ErrorBox({ error }) {
   if (!error) return null
   return (
-    <div role="alert" className="rounded-xl border border-berry-100 bg-berry-50 px-3 py-2 text-sm text-berry-700 dark:border-berry-700/40 dark:bg-berry-700/20 dark:text-berry-100">
+    <div role="alert" className="pop-in rounded-xl border border-berry-100 bg-berry-50 px-3 py-2 text-sm text-berry-700 dark:border-berry-700/40 dark:bg-berry-700/20 dark:text-berry-100">
       {String(error.message || error)}
     </div>
   )
 }
 
 export function Spinner({ label = 'Cargando…' }) {
-  return <p className="py-10 text-center text-stone-400">{label}</p>
+  return (
+    <div className="flex flex-col items-center gap-3 py-16 text-stone-400">
+      <span className="float text-4xl">🎁</span>
+      <span className="typing" aria-label={label}><span /><span /><span /></span>
+    </div>
+  )
 }
 
 export function Field({ label, hint, children }) {
@@ -41,22 +46,33 @@ export function PinInput({ value, onChange, autoFocus }) {
 }
 
 export function Tabs({ tabs, value, onChange }) {
+  const wrap = useRef(null)
+  const [ind, setInd] = useState(null)
+  useLayoutEffect(() => {
+    const el = wrap.current?.querySelector('[aria-selected="true"]')
+    if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth })
+  }, [value, tabs.length])
   return (
-    <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-stone-100 p-1 dark:bg-stone-800/60">
+    <div ref={wrap} role="tablist" className="relative mb-4 flex gap-1 overflow-x-auto rounded-2xl bg-stone-900/5 p-1 dark:bg-white/5">
+      {ind && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-1 top-1 rounded-xl bg-white shadow-sm transition-all duration-300 ease-out dark:bg-stone-800"
+          style={{ left: ind.left, width: ind.width }}
+        />
+      )}
       {tabs.map((t) => (
         <button
           key={t.id}
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={`relative flex-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition ${
-            value === t.id
-              ? 'bg-white text-berry-600 shadow-sm dark:bg-stone-900'
-              : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
+          className={`relative z-10 flex-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-medium transition-colors ${
+            value === t.id ? 'text-berry-600 dark:text-berry-400' : 'text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200'
           }`}
         >
           {t.label}
-          {t.badge ? <span className="ml-1 inline-block h-2 w-2 rounded-full bg-berry-500 align-middle" /> : null}
+          {t.badge ? <span className="ml-1 inline-block h-2 w-2 animate-ping rounded-full bg-berry-500 align-middle" /> : null}
         </button>
       ))}
     </div>
@@ -92,9 +108,9 @@ export function GroupFacts({ group }) {
   ].filter(Boolean)
   if (!facts.length) return null
   return (
-    <ul className="flex flex-wrap gap-2 text-sm">
+    <ul className="stagger flex flex-wrap gap-2 text-sm">
       {facts.map(([icon, text]) => (
-        <li key={icon} className="rounded-full bg-stone-100 px-3 py-1 dark:bg-stone-800">
+        <li key={icon} className="rounded-full border border-stone-200/70 bg-white/70 px-3 py-1 shadow-sm dark:border-white/5 dark:bg-white/5">
           {icon} {text}
         </li>
       ))}
@@ -102,18 +118,22 @@ export function GroupFacts({ group }) {
   )
 }
 
-export function confetti() {
+export function confetti({ count = 120, origin } = {}) {
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-  const colors = ['#d23c3c', '#f5c542', '#2f7d5b', '#ffffff', '#f08a8a']
-  for (let i = 0; i < 90; i++) {
+  const colors = ['#d23c3c', '#f5c542', '#2f7d5b', '#ffffff', '#e46565', '#f8d77a']
+  for (let i = 0; i < count; i++) {
     const el = document.createElement('div')
     el.className = 'confetti'
-    el.style.left = Math.random() * 100 + 'vw'
+    const x = origin != null ? origin + (Math.random() - 0.5) * 40 : Math.random() * 100
+    el.style.left = x + 'vw'
     el.style.background = colors[i % colors.length]
-    el.style.animationDuration = 1.8 + Math.random() * 1.8 + 's'
-    el.style.animationDelay = Math.random() * 0.4 + 's'
-    el.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px'
+    el.style.setProperty('--drift', (Math.random() - 0.5) * 240 + 'px')
+    el.style.animationDuration = 2 + Math.random() * 2 + 's'
+    el.style.animationDelay = Math.random() * 0.5 + 's'
+    const r = Math.random()
+    if (r > 0.66) el.style.borderRadius = '50%'
+    else if (r > 0.33) { el.style.width = '6px'; el.style.height = '18px' }
     document.body.appendChild(el)
-    setTimeout(() => el.remove(), 4200)
+    setTimeout(() => el.remove(), 5000)
   }
 }

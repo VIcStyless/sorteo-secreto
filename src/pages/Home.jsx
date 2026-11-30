@@ -22,21 +22,29 @@ export default function Home() {
 
   return (
     <div className="space-y-8">
-      <section className="pt-6 text-center">
-        <h1 className="font-display text-4xl font-extrabold leading-tight sm:text-5xl">
+      <section className="stagger relative pt-4 text-center">
+        <div className="relative mx-auto mb-2 h-28 w-28" aria-hidden="true">
+          <span className="float absolute inset-0 grid place-items-center text-7xl drop-shadow-[0_12px_18px_rgba(185,28,28,.35)]">🎁</span>
+          <span className="float absolute -left-4 top-2 text-xl" style={{ animationDelay: '-1s' }}>✨</span>
+          <span className="float absolute -right-3 top-8 text-lg" style={{ animationDelay: '-2s' }}>⭐</span>
+          <span className="float absolute bottom-0 left-0 text-base" style={{ animationDelay: '-3s' }}>❄️</span>
+        </div>
+        <h1 className="font-display text-[2.6rem] font-extrabold leading-[1.05] tracking-tight sm:text-6xl">
           El amigo invisible,
           <br />
-          <span className="text-berry-600">sin papelitos.</span>
+          <span className="text-gradient">sin papelitos.</span>
         </h1>
         <p className="mx-auto mt-4 max-w-md text-stone-500 dark:text-stone-400">
           Sorteo con exclusiones, listas de deseos y un chat anónimo para preguntar tallas sin delatarte.
         </p>
-        <Link to="/nuevo" className="btn-primary mt-6 px-6 py-3 text-lg">
-          Crear un grupo
-        </Link>
+        <div>
+          <Link to="/nuevo" className="btn-primary shine mt-7 px-7 py-3.5 text-lg">
+            Crear un grupo <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       </section>
 
-      <form onSubmit={go} className="card flex flex-col gap-3 sm:flex-row sm:items-end">
+      <form onSubmit={go} className="card fade-up flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="flex-1">
           <span className="label">¿Te han invitado? Escribe el código</span>
           <input className="input font-mono uppercase tracking-widest" placeholder="ABC123" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
@@ -47,9 +55,9 @@ export default function Home() {
       {groups.length > 0 && (
         <section className="space-y-2">
           <h2 className="font-display text-lg font-bold">Tus grupos en este dispositivo</h2>
-          <ul className="space-y-2">
+          <ul className="stagger space-y-2">
             {groups.map((g) => (
-              <li key={g.code} className="card flex items-center gap-3 p-3">
+              <li key={g.code} className="card card-hover flex items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{g.name || g.code}</p>
                   <p className="font-mono text-xs text-stone-400">{g.code}</p>
@@ -76,10 +84,10 @@ export default function Home() {
         </section>
       )}
 
-      <section className="grid gap-3 sm:grid-cols-2">
+      <section className="stagger grid gap-3 sm:grid-cols-2">
         {steps.map(([icon, title, text], i) => (
-          <div key={title} className="card flex gap-3 p-4">
-            <span className="text-2xl">{icon}</span>
+          <div key={title} className="card card-hover flex gap-3 p-4">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-berry-50 text-2xl dark:bg-berry-900/30">{icon}</span>
             <div>
               <p className="font-semibold">
                 {i + 1}. {title}

@@ -32,11 +32,11 @@ function Thread({ title, subtitle, messages, onSend, placeholder }) {
         <h3 className="font-display text-lg font-bold">{title}</h3>
         <p className="text-sm text-stone-500">{subtitle}</p>
       </div>
-      <div ref={box} className="max-h-72 min-h-24 space-y-2 overflow-y-auto rounded-xl bg-stone-50 p-3 dark:bg-stone-950/60">
-        {messages.length === 0 && <p className="py-6 text-center text-sm text-stone-400">Aún no hay mensajes</p>}
+      <div ref={box} className="max-h-80 min-h-28 space-y-2 overflow-y-auto scroll-smooth rounded-2xl bg-stone-900/[.03] p-3 dark:bg-black/30">
+        {messages.length === 0 && <p className="py-6 text-center text-sm text-stone-400">💌 Aún no hay mensajes</p>}
         {messages.map((m) => (
-          <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.mine ? 'rounded-br-sm bg-berry-600 text-white' : 'rounded-bl-sm bg-white shadow-sm dark:bg-stone-800'}`}>
+          <div key={m.id} className={`pop-in flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.mine ? 'rounded-br-sm bg-gradient-to-br from-berry-500 to-berry-600 text-white shadow-sm' : 'rounded-bl-sm bg-white shadow-sm dark:bg-stone-800'}`}>
               <p className="whitespace-pre-wrap break-words">{m.body}</p>
               <p className={`mt-0.5 text-[10px] ${m.mine ? 'text-berry-100' : 'text-stone-400'}`}>
                 {new Date(m.created_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -56,7 +56,7 @@ function Thread({ title, subtitle, messages, onSend, placeholder }) {
 
 export default function Chat({ targetName, messages, onSend }) {
   return (
-    <div className="space-y-4">
+    <div className="stagger space-y-4">
       <Thread
         title={`Con ${targetName}`}
         subtitle={`Tú eres anónimo. Pregúntale lo que necesites para acertar con el regalo.`}

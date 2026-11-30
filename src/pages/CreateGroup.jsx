@@ -46,7 +46,7 @@ export default function CreateGroup() {
 
   return (
     <form onSubmit={submit} className="card space-y-4">
-      <h1 className="font-display text-2xl font-extrabold">Nuevo grupo</h1>
+      <div className="flex items-center gap-3"><span className="float text-4xl">✨</span><h1 className="font-display text-3xl font-extrabold">Nuevo grupo</h1></div>
       <Field label="Nombre del grupo">
         <input className="input" required maxLength={80} placeholder="Navidad Familia 2026" value={f.name} onChange={set('name')} autoFocus />
       </Field>
@@ -77,7 +77,7 @@ export default function CreateGroup() {
       </div>
 
       <ErrorBox error={error} />
-      <button className="btn-primary w-full" disabled={busy}>{busy ? 'Creando…' : 'Crear grupo'}</button>
+      <button className="btn-primary shine w-full py-3" disabled={busy}>{busy ? 'Creando…' : 'Crear grupo'}</button>
     </form>
   )
 }

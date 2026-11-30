@@ -56,10 +56,11 @@ export default function GroupEntry() {
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="stagger space-y-4">
       <div className="text-center">
-        <p className="text-sm uppercase tracking-widest text-stone-400">Te han invitado a</p>
-        <h1 className="font-display mt-1 text-3xl font-extrabold">{g.name}</h1>
+        <p className="float mb-2 inline-block text-5xl">💌</p>
+        <p className="text-xs font-semibold uppercase tracking-[.3em] text-stone-400">Te han invitado a</p>
+        <h1 className="font-display mt-1 text-4xl font-extrabold"><span className="text-gradient">{g.name}</span></h1>
         <div className="mt-3 flex justify-center">
           <GroupFacts group={g} />
         </div>
@@ -96,7 +97,7 @@ export default function GroupEntry() {
           </>
         )}
         <ErrorBox error={error} />
-        <button className="btn-primary w-full" disabled={busy || pin.length !== 4 || (tab === 'back' && !who)}>
+        <button className="btn-primary shine w-full" disabled={busy || pin.length !== 4 || (tab === 'back' && !who)}>
           {busy ? 'Un momento…' : tab === 'new' ? 'Unirme al grupo' : 'Entrar'}
         </button>
         {g.status !== 'open' && tab === 'back' && (

@@ -4,6 +4,7 @@ import { api } from '../api/index.js'
 import { getSession, rememberGroup } from '../lib/session.js'
 import { ErrorBox, Field, GroupFacts, Spinner, useAsync } from '../components/ui.jsx'
 import ShareBox from '../components/ShareBox.jsx'
+import DrawOverlay from '../components/DrawOverlay.jsx'
 
 const STATUS = {
   open: ['Abierto', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'],
@@ -20,6 +21,7 @@ export default function Admin() {
   const data = useAsync(() => api.adminView(code, token), [code, token])
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [drawing, setDrawing] = useState(false)
 
   useEffect(() => {
     if (data.data) rememberGroup(code, { name: data.data.group.name, adminToken: token })
@@ -55,6 +57,7 @@ export default function Admin() {
     }
   }
 
+  const drawFn = () => api.adminDraw(code, token)
   const viewed = participants.filter((p) => p.viewed).length
   const bought = participants.filter((p) => p.bought).length
   const approved = participants.filter((p) => p.redraw_ok).length
@@ -63,7 +66,7 @@ export default function Admin() {
   const [label, cls] = STATUS[group.status]
 
   return (
-    <div className="space-y-4">
+    <div className="stagger space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="font-display min-w-0 flex-1 truncate text-2xl font-extrabold">{group.name}</h1>
         <span className={`chip ${cls}`}>{label}</span>
@@ -103,7 +106,7 @@ export default function Admin() {
         {participants.length === 0 ? (
           <p className="text-sm text-stone-400">Aún no se ha unido nadie. Comparte el enlace.</p>
         ) : (
-          <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+          <ul className="stagger divide-y divide-stone-100 dark:divide-stone-800">
             {participants.map((p) => (
               <ParticipantRow key={p.id} p={p} status={group.status} busy={busy}
                 onRemove={run(() => api.adminRemoveParticipant(code, token, p.id),
@@ -136,8 +139,8 @@ export default function Admin() {
           <p className="text-sm text-stone-500">
             Cuando estén todos dentro. Después ya no se podrá unir nadie más. Tú tampoco verás el resultado.
           </p>
-          <button className="btn-primary px-8 py-3 text-lg" disabled={busy || participants.length < 3}
-            onClick={run(() => api.adminDraw(code, token), `¿Hacer el sorteo con ${participants.length} participantes?`)}>
+          <button className="btn-primary shine px-8 py-3.5 text-lg" disabled={busy || participants.length < 3}
+            onClick={() => confirm(`¿Hacer el sorteo con ${participants.length} participantes?`) && setDrawing(true)}>
             🎲 Hacer el sorteo
           </button>
           {participants.length < 3 && <p className="text-xs text-stone-400">Hacen falta al menos 3 participantes.</p>}
@@ -152,7 +155,7 @@ export default function Admin() {
           </p>
           <p className="font-medium">{approved} de {participants.length} han aceptado</p>
           {allApproved && (
-            <button className="btn-primary" disabled={busy} onClick={run(() => api.adminDraw(code, token))}>
+            <button className="btn-primary" disabled={busy} onClick={() => setDrawing(true)}>
               Reintentar el sorteo
             </button>
           )}
@@ -185,6 +188,17 @@ export default function Admin() {
         </section>
       )}
 
+      {drawing && (
+        <DrawOverlay
+          names={participants.map((p) => p.name)}
+          run={drawFn}
+          onClose={() => {
+            setDrawing(false)
+            data.reload()
+          }}
+        />
+      )}
+
       {editable && <GroupSettings group={group} busy={busy} onSave={run((f) => api.adminUpdateGroup(code, token, f))} />}
     </div>
   )
@@ -192,11 +206,11 @@ export default function Admin() {
 
 function Stat({ label, value, total }) {
   return (
-    <div className="rounded-xl bg-stone-50 p-3 dark:bg-stone-800/60">
+    <div className="rounded-2xl bg-stone-900/[.03] p-3 dark:bg-white/5">
       <p className="font-display text-2xl font-bold">{value}<span className="text-base text-stone-400">/{total}</span></p>
       <p className="text-xs text-stone-500">{label}</p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-700">
-        <div className="h-full bg-pine-500" style={{ width: `${total ? (value / total) * 100 : 0}%` }} />
+        <div className="h-full rounded-full bg-gradient-to-r from-pine-500 to-pine-400 transition-all duration-700" style={{ width: `${total ? (value / total) * 100 : 0}%` }} />
       </div>
     </div>
   )
@@ -271,7 +285,7 @@ function Exclusions({ participants, exclusions, nameOf, busy, onAdd, onRemove, h
       {exclusions.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {exclusions.map((e) => (
-            <li key={e.giver_id + e.receiver_id} className="chip bg-stone-100 py-1 pl-3 text-sm dark:bg-stone-800">
+            <li key={e.giver_id + e.receiver_id} className="pop-in chip bg-stone-100 py-1 pl-3 text-sm dark:bg-stone-800">
               {nameOf(e.giver_id)} ↛ {nameOf(e.receiver_id)}
               <button className="ml-1 px-1 text-stone-400 hover:text-berry-600" onClick={() => onRemove(e.giver_id, e.receiver_id)} disabled={busy} aria-label="Quitar exclusión">✕</button>
             </li>

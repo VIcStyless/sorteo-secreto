@@ -4,10 +4,10 @@ import { ErrorBox } from './ui.jsx'
 export function WishlistView({ items, emptyText }) {
   if (!items?.length) return <p className="text-sm text-stone-400">{emptyText}</p>
   return (
-    <ol className="space-y-2">
+    <ol className="stagger space-y-2">
       {items.map((it, i) => (
-        <li key={i} className="flex items-start gap-3 rounded-xl bg-stone-50 px-3 py-2 dark:bg-stone-800/60">
-          <span className="mt-0.5 text-berry-500">★</span>
+        <li key={i} className="flex items-start gap-3 rounded-2xl border border-gold-300/50 bg-gradient-to-r from-gold-300/15 to-transparent px-3 py-2.5 dark:border-gold-500/20">
+          <span className="mt-0.5 text-gold-500">★</span>
           <div className="min-w-0">
             <p className="font-medium">{it.title}</p>
             {it.url && (
@@ -56,7 +56,7 @@ export function WishlistEditor({ initial, onSave }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       {items.map((it, i) => (
-        <div key={i} className="space-y-1.5 rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+        <div key={i} className="space-y-1.5 rounded-2xl border border-stone-200/80 bg-white/50 p-3 transition focus-within:border-berry-300 focus-within:shadow-sm dark:border-stone-800 dark:bg-white/[.02]">
           <div className="flex items-center gap-2">
             <span className="w-5 text-center font-display font-bold text-berry-500">{i + 1}</span>
             <input className="input" placeholder="Idea de regalo (p. ej. «Un libro de cocina»)" maxLength={120} value={it.title} onChange={(e) => set(i, 'title', e.target.value)} />
@@ -72,7 +72,7 @@ export function WishlistEditor({ initial, onSave }) {
       <ErrorBox error={error} />
       <div className="flex items-center gap-3">
         <button className="btn-primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar lista'}</button>
-        {saved && <span className="text-sm text-pine-600">✓ Guardada</span>}
+        {saved && <span className="pop-in text-sm font-medium text-pine-600">✓ Guardada</span>}
       </div>
     </form>
   )
