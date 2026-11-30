@@ -6,4 +6,6 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
+  // compila para navegadores algo más antiguos (p. ej. Chromebooks sin actualizar)
+  build: { target: ['es2019', 'chrome80', 'safari13', 'firefox78'] },
 })
