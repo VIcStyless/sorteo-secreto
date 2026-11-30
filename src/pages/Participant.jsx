@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/index.js'
 import { clearSession, getSession, rememberGroup } from '../lib/session.js'
 import { ErrorBox, GroupFacts, Spinner, Tabs, confetti } from '../components/ui.jsx'
@@ -28,6 +28,8 @@ export default function Participant() {
   const { code: rawCode } = useParams()
   const code = rawCode.toUpperCase()
   const nav = useNavigate()
+  const location = useLocation()
+  const [joinWarning, setJoinWarning] = useState(() => location.state?.warning || null)
   const session = getSession(code)
   const [view, setView] = useState(null)
   const [error, setError] = useState(null)
@@ -67,13 +69,16 @@ export default function Participant() {
     return () => clearInterval(t)
   }, [load, pid])
 
-  const drawn = view && ['drawn', 'revealed'].includes(view.group.status)
+  const drawn = !!view && ['drawn', 'revealed'].includes(view.group.status)
+  const manual = view?.group.mode === 'manual'
+  // en modo manual la pareja existe en cuanto el participante la indica
+  const chatOn = !!view?.target && (drawn || manual)
   useEffect(() => {
-    if (!drawn) return
+    if (!chatOn) return
     loadMessages()
     const t = setInterval(loadMessages, tab === 'chat' ? 4000 : 15000)
     return () => clearInterval(t)
-  }, [drawn, tab, loadMessages])
+  }, [chatOn, tab, loadMessages])
 
   const incoming = messages.target.filter((m) => !m.mine).length + messages.santa.filter((m) => !m.mine).length
   useEffect(() => {
@@ -99,7 +104,7 @@ export default function Participant() {
   const tabs = [
     { id: 'draw', label: '🎁 Mi sorteo' },
     { id: 'wish', label: '⭐ Mi lista' },
-    ...(drawn ? [{ id: 'chat', label: '💬 Chat', badge: incoming > seen }] : []),
+    ...(chatOn ? [{ id: 'chat', label: '💬 Chat', badge: incoming > seen }] : []),
     { id: 'group', label: '👥 Grupo' },
   ]
 
@@ -113,11 +118,30 @@ export default function Participant() {
         <button className="btn-ghost shrink-0" onClick={logout}>Salir</button>
       </div>
       <ErrorBox error={error} />
+      {joinWarning && (
+        <div className="pop-in flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-100">
+          <span>⚠️</span>
+          <p className="flex-1">Ya estás en el grupo, pero no hemos podido guardar a quién regalas: {joinWarning}</p>
+          <button className="btn-ghost" onClick={() => setJoinWarning(null)} aria-label="Cerrar aviso">✕</button>
+        </div>
+      )}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
 
       {tab === 'draw' && (
         <div className="stagger space-y-4">
-          {group.status === 'open' && (
+          {manual && group.status === 'open' && (
+            <ManualPicker
+              group={group}
+              me={me}
+              target={target}
+              onSave={act(async (rid) => {
+                await api.setMyReceiver(code, pid, pin, rid)
+                setJoinWarning(null)
+              })}
+            />
+          )}
+
+          {!manual && group.status === 'open' && (
             <div className="card text-center">
               <p className="float inline-block text-6xl">⏳</p>
               <h2 className="font-display mt-2 text-xl font-bold">Esperando el sorteo</h2>
@@ -132,12 +156,12 @@ export default function Participant() {
             <RedrawCard redraw={redraw} me={me} onApprove={act(() => api.approveRedraw(code, pid, pin))} />
           )}
 
-          {drawn && target && (
+          {(drawn || manual) && target && (
             <>
               <div className="card">
-                <GiftReveal name={target.name} alreadySeen={me.viewed} onOpen={() => api.markViewed(code, pid, pin).catch(() => {})} />
+                <GiftReveal name={target.name} alreadySeen={me.viewed || manual} onOpen={() => api.markViewed(code, pid, pin).catch(() => {})} />
               </div>
-              {(me.viewed || group.status === 'revealed') && (
+              {(me.viewed || manual || group.status === 'revealed') && (
                 <TargetDetails group={group} target={target} me={me} onBought={act((b) => api.setBought(code, pid, pin, b))} onChat={() => setTab('chat')} />
               )}
             </>
@@ -157,7 +181,7 @@ export default function Participant() {
         </div>
       )}
 
-      {tab === 'chat' && drawn && target && (
+      {tab === 'chat' && chatOn && (
         <Chat
           targetName={target.name}
           messages={messages}
@@ -194,6 +218,69 @@ export default function Participant() {
         </div>
       )}
     </div>
+  )
+}
+
+function ManualPicker({ group, me, target, onSave }) {
+  const [editing, setEditing] = useState(!target)
+  const [choice, setChoice] = useState(target?.id || '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const others = group.participants.filter((p) => p.id !== me.id)
+
+  useEffect(() => {
+    if (!target) setEditing(true)
+  }, [target])
+
+  const save = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await onSave(choice)
+      setEditing(false)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!editing) {
+    return (
+      <p className="text-center text-sm text-stone-500">
+        ¿Te has equivocado?{' '}
+        <button className="font-semibold text-berry-600 underline" onClick={() => { setChoice(target?.id || ''); setEditing(true) }}>
+          Cambiar a quién regalo
+        </button>
+      </p>
+    )
+  }
+
+  return (
+    <form onSubmit={save} className="card space-y-3">
+      <div className="text-center">
+        <p className="float inline-block text-5xl">📝</p>
+        <h2 className="font-display mt-1 text-xl font-bold">¿A quién te tocó regalar?</h2>
+        <p className="mt-1 text-sm text-stone-500">
+          En este grupo el sorteo ya estaba hecho. Indica a quién te tocó; nadie más lo verá (ni el organizador).
+        </p>
+      </div>
+      {others.length === 0 ? (
+        <p className="text-center text-sm text-stone-400">Todavía no se ha unido nadie más. Vuelve cuando esté tu persona.</p>
+      ) : (
+        <select className="input" required value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="A quién regalas">
+          <option value="">Elige a tu persona…</option>
+          {others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      )}
+      <p className="text-xs text-stone-400">¿No aparece? Aún no se ha unido al grupo: vuelve más tarde.</p>
+      <ErrorBox error={error} />
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={busy || !choice}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        {target && <button type="button" className="btn-secondary" onClick={() => setEditing(false)}>Cancelar</button>}
+      </div>
+    </form>
   )
 }
 

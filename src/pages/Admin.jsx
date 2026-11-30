@@ -5,6 +5,7 @@ import { getSession, rememberGroup } from '../lib/session.js'
 import { ErrorBox, Field, GroupFacts, Spinner, useAsync } from '../components/ui.jsx'
 import ShareBox from '../components/ShareBox.jsx'
 import DrawOverlay from '../components/DrawOverlay.jsx'
+import { ModePicker } from './CreateGroup.jsx'
 
 const STATUS = {
   open: ['Abierto', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'],
@@ -41,6 +42,8 @@ export default function Admin() {
   const { group, participants, exclusions } = data.data
   const nameOf = (id) => participants.find((p) => p.id === id)?.name ?? '?'
   const editable = group.status === 'open' || group.status === 'redraw'
+  const manual = group.mode === 'manual'
+  const withTarget = participants.filter((p) => p.has_target).length
   const amIn = !!getSession(code)
 
   const run = (fn, confirmText) => async (...args) => {
@@ -63,7 +66,7 @@ export default function Admin() {
   const approved = participants.filter((p) => p.redraw_ok).length
   const allApproved = participants.length > 0 && approved === participants.length
   const adminLink = window.location.href.split('?')[0]
-  const [label, cls] = STATUS[group.status]
+  const [label, cls] = manual && group.status === 'drawn' ? ['Cerrado', STATUS.drawn[1]] : STATUS[group.status]
 
   return (
     <div className="stagger space-y-4">
@@ -99,6 +102,26 @@ export default function Admin() {
         </section>
       )}
 
+      {group.status === 'open' && (
+        <section className="card space-y-2">
+          <ModePicker
+            value={group.mode}
+            disabled={busy}
+            onChange={run(
+              (mode) => api.adminSetMode(code, token, mode),
+              manual && withTarget > 0
+                ? 'Se borrará a quién ha dicho cada uno que regala. ¿Pasar a sortear con la app?'
+                : null,
+            )}
+          />
+          {manual && (
+            <p className="text-xs text-stone-500">
+              Cada participante indicará a quién le tocó al unirse (o desde su página). Tú solo verás quién lo ha indicado, no a quién.
+            </p>
+          )}
+        </section>
+      )}
+
       <section className="card space-y-3">
         <h2 className="font-display text-lg font-bold">
           {group.status === 'open' ? '2. ' : ''}Participantes ({participants.length})
@@ -108,11 +131,13 @@ export default function Admin() {
         ) : (
           <ul className="stagger divide-y divide-stone-100 dark:divide-stone-800">
             {participants.map((p) => (
-              <ParticipantRow key={p.id} p={p} status={group.status} busy={busy}
+              <ParticipantRow key={p.id} p={p} status={group.status} manual={manual} busy={busy}
                 onRemove={run(() => api.adminRemoveParticipant(code, token, p.id),
                   group.status === 'open'
                     ? `¿Quitar a ${p.name} del grupo?`
-                    : `¿Quitar a ${p.name}? El sorteo actual se anulará y todos tendrán que aceptar un re-sorteo.`)}
+                    : manual
+                      ? `¿Quitar a ${p.name}? El grupo se reabrirá para que quien le regalaba elija a otra persona.`
+                      : `¿Quitar a ${p.name}? El sorteo actual se anulará y todos tendrán que aceptar un re-sorteo.`)}
                 onResetPin={run((pin) => api.adminResetPin(code, token, p.id, pin))}
               />
             ))}
@@ -120,20 +145,49 @@ export default function Admin() {
         )}
         {(group.status === 'drawn' || group.status === 'revealed') && participants.length > 0 && (
           <div className="grid grid-cols-2 gap-3 pt-2">
-            <Stat label="Han visto su sorteo" value={viewed} total={participants.length} />
+            {!manual && <Stat label="Han visto su sorteo" value={viewed} total={participants.length} />}
             <Stat label="Regalo comprado" value={bought} total={participants.length} />
           </div>
         )}
       </section>
 
-      {editable && (
+      {manual && group.status === 'open' && (
+        <section className="card space-y-3 text-center">
+          <h2 className="font-display text-lg font-bold">3. Cerrar el grupo</h2>
+          <p className="text-sm text-stone-500">
+            Cuando todos hayan indicado a quién regalan, cierra el grupo. Después no se podrá unir nadie más.
+          </p>
+          <Stat label="Han indicado a quién regalan" value={withTarget} total={participants.length} />
+          <button className="btn-primary shine px-8 py-3" disabled={busy || participants.length < 3 || withTarget < participants.length}
+            onClick={run(() => api.adminCloseManual(code, token), '¿Cerrar el grupo? Ya no se podrá unir nadie más.')}>
+            🔒 Cerrar el grupo
+          </button>
+          {participants.length >= 3 && withTarget < participants.length && (
+            <p className="text-xs text-stone-400">
+              {participants.length - withTarget === 1 ? 'Falta 1 persona' : `Faltan ${participants.length - withTarget} personas`} por indicarlo.
+            </p>
+          )}
+        </section>
+      )}
+
+      {manual && group.status === 'drawn' && (
+        <section className="card flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm text-stone-500">¿Alguien se equivocó al indicar a quién regala?</p>
+          <button className="btn-secondary" disabled={busy}
+            onClick={run(() => api.adminReopen(code, token), '¿Reabrir el grupo para que puedan corregirlo?')}>
+            Reabrir para corregir
+          </button>
+        </section>
+      )}
+
+      {editable && !manual && (
         <Exclusions participants={participants} exclusions={exclusions} nameOf={nameOf} busy={busy} hasPrevious={group.has_previous}
           onAdd={run((a, b, both) => api.adminAddExclusion(code, token, a, b, both))}
           onRemove={run((a, b) => api.adminRemoveExclusion(code, token, a, b))}
         />
       )}
 
-      {group.status === 'open' && (
+      {!manual && group.status === 'open' && (
         <section className="card space-y-3 text-center">
           <h2 className="font-display text-lg font-bold">3. ¡Sortear!</h2>
           <p className="text-sm text-stone-500">
@@ -216,7 +270,7 @@ function Stat({ label, value, total }) {
   )
 }
 
-function ParticipantRow({ p, status, busy, onRemove, onResetPin }) {
+function ParticipantRow({ p, status, manual, busy, onRemove, onResetPin }) {
   const [resetting, setResetting] = useState(false)
   const [pin, setPin] = useState('')
   const drawn = status === 'drawn' || status === 'revealed'
@@ -226,7 +280,12 @@ function ParticipantRow({ p, status, busy, onRemove, onResetPin }) {
         <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
         {p.locked && <span className="chip bg-berry-100 text-berry-700">🔒 bloqueado</span>}
         {p.wishlist_count > 0 && <span className="chip bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300">⭐ {p.wishlist_count}</span>}
-        {drawn && <span className={`chip ${p.viewed ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-500 dark:bg-stone-800'}`}>{p.viewed ? '👀 visto' : 'sin ver'}</span>}
+        {manual && status === 'open' && (
+          <span className={`chip ${p.has_target ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+            {p.has_target ? '✓ indicado' : 'pendiente'}
+          </span>
+        )}
+        {drawn && !manual && <span className={`chip ${p.viewed ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-500 dark:bg-stone-800'}`}>{p.viewed ? '👀 visto' : 'sin ver'}</span>}
         {drawn && p.bought && <span className="chip bg-emerald-100 text-emerald-800">🎁 comprado</span>}
         {status === 'redraw' && <span className={`chip ${p.redraw_ok ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{p.redraw_ok ? '✓ acepta' : 'pendiente'}</span>}
         <button className="btn-ghost" onClick={() => setResetting((r) => !r)} disabled={busy}>PIN</button>

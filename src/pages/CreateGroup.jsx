@@ -12,7 +12,7 @@ export function parseAdminLink(text) {
 
 export default function CreateGroup() {
   const nav = useNavigate()
-  const [f, setF] = useState({ name: '', budget: '', eventDate: '', location: '', prevLink: '' })
+  const [f, setF] = useState({ name: '', budget: '', eventDate: '', location: '', prevLink: '', mode: 'draw' })
   const [showPrev, setShowPrev] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -35,6 +35,7 @@ export default function CreateGroup() {
         location: f.location,
         prevCode: prev?.code,
         prevToken: prev?.token,
+        mode: f.mode,
       })
       rememberGroup(res.code, { name: f.name, adminToken: res.admin_token })
       nav(`/g/${res.code}/admin/${res.admin_token}?nuevo=1`)
@@ -62,7 +63,9 @@ export default function CreateGroup() {
         <input className="input" maxLength={120} placeholder="Casa de la abuela" value={f.location} onChange={set('location')} />
       </Field>
 
-      <div className="rounded-xl bg-stone-50 p-3 dark:bg-stone-800/50">
+      <ModePicker value={f.mode} onChange={(mode) => setF({ ...f, mode })} />
+
+      {f.mode === 'draw' && <div className="rounded-xl bg-stone-50 p-3 dark:bg-stone-800/50">
         <label className="flex items-center gap-2 text-sm font-medium">
           <input type="checkbox" checked={showPrev} onChange={(e) => setShowPrev(e.target.checked)} className="h-4 w-4 accent-berry-600" />
           Repetir un grupo del año pasado
@@ -74,10 +77,45 @@ export default function CreateGroup() {
             </Field>
           </div>
         )}
-      </div>
+      </div>}
 
       <ErrorBox error={error} />
       <button className="btn-primary shine w-full py-3" disabled={busy}>{busy ? 'Creando…' : 'Crear grupo'}</button>
     </form>
+  )
+}
+
+export const MODES = [
+  { id: 'draw', icon: '🎲', title: 'Sortear con la app', text: 'La app hace el sorteo con vuestras reglas. Nadie sabe las parejas.' },
+  { id: 'manual', icon: '📝', title: 'Ya lo tenemos sorteado', text: 'Cada uno indica a quién le tocó al unirse. Usáis la app para listas, chat y revelación.' },
+]
+
+export function ModePicker({ value, onChange, disabled }) {
+  return (
+    <fieldset disabled={disabled}>
+      <legend className="label">¿Cómo se reparten los amigos invisibles?</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {MODES.map((m) => {
+          const active = value === m.id
+          return (
+            <label
+              key={m.id}
+              className={`flex cursor-pointer gap-3 rounded-2xl border p-3 transition ${
+                active
+                  ? 'border-berry-400 bg-berry-50 ring-4 ring-berry-500/10 dark:border-berry-500 dark:bg-berry-900/20'
+                  : 'border-stone-200 bg-white/60 hover:border-stone-300 dark:border-stone-700 dark:bg-white/[.02]'
+              }`}
+            >
+              <input type="radio" name="mode" value={m.id} checked={active} onChange={() => onChange(m.id)} className="sr-only" />
+              <span className={`text-2xl transition ${active ? 'scale-110' : ''}`}>{m.icon}</span>
+              <span>
+                <span className="block font-semibold">{m.title}</span>
+                <span className="block text-xs text-stone-500 dark:text-stone-400">{m.text}</span>
+              </span>
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
   )
 }

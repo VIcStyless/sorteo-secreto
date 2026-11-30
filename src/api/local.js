@@ -56,6 +56,7 @@ const checkPin = (pin) => {
 const groupJson = (g) => ({
   code: g.code,
   name: g.name,
+  mode: g.mode || 'draw',
   budget: g.budget,
   event_date: g.event_date,
   location: g.location,
@@ -74,6 +75,21 @@ function cleanWishlist(items) {
     .filter((i) => i.title)
     .slice(0, 5)
 }
+// Modo manual: devuelve un texto de error o null
+function setReceiver(g, giver, receiver) {
+  if (!receiver) {
+    g.assignments = g.assignments.filter((a) => a.giver_id !== giver)
+    return null
+  }
+  if (receiver === giver) return 'No puedes ser tu propio amigo invisible'
+  if (!g.participants.some((p) => p.id === receiver)) return 'Esa persona no está en el grupo'
+  if (g.assignments.some((a) => a.receiver_id === receiver && a.giver_id !== giver))
+    return 'Esa persona ya la ha indicado otro participante. Revisad vuestro sorteo o avisad al organizador'
+  g.assignments = g.assignments.filter((a) => a.giver_id !== giver)
+  g.assignments.push({ giver_id: giver, receiver_id: receiver })
+  return null
+}
+
 function doDraw(g) {
   const r = drawAssignments(
     g.participants.map((p) => p.id),
@@ -105,8 +121,10 @@ export function createLocalApi() {
       let code
       do code = randCode(6)
       while (db.groups[code])
+      if (f.mode && !['draw', 'manual'].includes(f.mode)) fail('Modo de grupo no válido')
       const g = {
         code,
+        mode: f.mode || 'draw',
         admin_token: randCode(24),
         name: String(f.name || '').trim(),
         budget: f.budget ?? null,
@@ -141,9 +159,9 @@ export function createLocalApi() {
 
     groupInfo: op((db, code) => groupJson(getGroup(db, code))),
 
-    joinGroup: op((db, code, nm, pin) => {
+    joinGroup: op((db, code, nm, pin, receiver) => {
       const g = getGroup(db, code)
-      if (g.status !== 'open') fail('El sorteo ya se ha hecho; ya no se puede entrar en este grupo')
+      if (g.status !== 'open') fail('El grupo ya está cerrado; ya no se puede entrar')
       checkPin(pin)
       nm = String(nm || '').trim()
       if (!nm) fail('Escribe tu nombre')
@@ -151,13 +169,23 @@ export function createLocalApi() {
         fail('Ya hay alguien con ese nombre en el grupo')
       const id = uuid()
       g.participants.push({ id, name: nm.slice(0, 40), pin, failed_attempts: 0, wishlist: [], viewed: false, bought: false, redraw_ok: false })
-      return { participant_id: id }
+      const warning = g.mode === 'manual' && receiver ? setReceiver(g, id, receiver) : null
+      return { participant_id: id, warning }
+    }),
+
+    setMyReceiver: op((db, code, pid, pin, receiver) => {
+      const { g, p } = auth(db, code, pid, pin)
+      if (g.mode !== 'manual') fail('En este grupo el sorteo lo hace la app')
+      if (g.status !== 'open') fail('El organizador ya ha cerrado el grupo; pídele que lo reabra para cambiarlo')
+      const err = setReceiver(g, p.id, receiver)
+      if (err) fail(err)
+      return { ok: true }
     }),
 
     participantView: op((db, code, pid, pin) => {
       const { g, p } = auth(db, code, pid, pin)
       let target = null
-      if (g.status === 'drawn' || g.status === 'revealed') {
+      if (g.status === 'drawn' || g.status === 'revealed' || g.mode === 'manual') {
         const a = g.assignments.find((x) => x.giver_id === p.id)
         const t = a && g.participants.find((x) => x.id === a.receiver_id)
         if (t) target = { id: t.id, name: t.name, wishlist: t.wishlist }
@@ -256,6 +284,7 @@ export function createLocalApi() {
           bought: p.bought,
           redraw_ok: p.redraw_ok,
           locked: p.failed_attempts >= 10,
+          has_target: g.assignments.some((a) => a.giver_id === p.id),
           wishlist_count: p.wishlist.length,
         })),
         exclusions: g.exclusions,
@@ -294,7 +323,11 @@ export function createLocalApi() {
       if (!g.participants.some((p) => p.id === pid)) fail('Participante no encontrado')
       g.participants = g.participants.filter((p) => p.id !== pid)
       g.exclusions = g.exclusions.filter((e) => e.giver_id !== pid && e.receiver_id !== pid)
-      if (g.status === 'drawn' || g.status === 'redraw') {
+      if (g.mode === 'manual') {
+        g.assignments = g.assignments.filter((a) => a.giver_id !== pid && a.receiver_id !== pid)
+        g.messages = g.messages.filter((m) => m.giver_id !== pid && m.receiver_id !== pid)
+        g.status = 'open'
+      } else if (g.status === 'drawn' || g.status === 'redraw') {
         g.assignments = []
         g.messages = []
         g.participants.forEach((p) => (p.redraw_ok = false))
@@ -312,11 +345,40 @@ export function createLocalApi() {
     }),
     adminDraw: op((db, code, token) => {
       const g = getAdmin(db, code, token)
+      if (g.mode === 'manual') fail('Este grupo ya tiene el sorteo hecho; cada participante indica su amigo invisible')
       if (g.status === 'redraw') {
         if (g.participants.some((p) => !p.redraw_ok)) fail('Todavía no han aceptado todos el re-sorteo')
       } else if (g.status !== 'open') fail('El sorteo ya se ha hecho')
       if (!doDraw(g)) fail('Con estas exclusiones no hay ningún sorteo posible. Quita alguna e inténtalo de nuevo')
       g.status = 'drawn'
+      return { ok: true }
+    }),
+    adminSetMode: op((db, code, token, mode) => {
+      const g = getAdmin(db, code, token)
+      if (!['draw', 'manual'].includes(mode)) fail('Modo de grupo no válido')
+      if (g.status !== 'open') fail('Solo se puede cambiar el modo antes de cerrar el sorteo')
+      if ((g.mode || 'draw') !== mode) {
+        g.assignments = []
+        g.messages = []
+        g.mode = mode
+      }
+      return { ok: true }
+    }),
+    adminCloseManual: op((db, code, token) => {
+      const g = getAdmin(db, code, token)
+      if (g.mode !== 'manual') fail('Este grupo usa el sorteo de la app')
+      if (g.status !== 'open') fail('El grupo ya está cerrado')
+      if (g.participants.length < 3) fail('Hacen falta al menos 3 participantes')
+      const pending = g.participants.filter((p) => !g.assignments.some((a) => a.giver_id === p.id)).length
+      if (pending) fail(`Faltan ${pending} persona(s) por indicar a quién regalan`)
+      g.status = 'drawn'
+      return { ok: true }
+    }),
+    adminReopen: op((db, code, token) => {
+      const g = getAdmin(db, code, token)
+      if (g.mode !== 'manual') fail('Solo se pueden reabrir grupos con el sorteo ya hecho fuera de la app')
+      if (g.status !== 'drawn') fail('El grupo no está cerrado')
+      g.status = 'open'
       return { ok: true }
     }),
     adminReveal: op((db, code, token) => {

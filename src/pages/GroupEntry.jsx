@@ -13,6 +13,7 @@ export default function GroupEntry() {
   const [tab, setTab] = useState(null)
   const [name, setName] = useState('')
   const [who, setWho] = useState('')
+  const [receiver, setReceiver] = useState('')
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -26,10 +27,10 @@ export default function GroupEntry() {
   if (info.loading) return <Spinner />
   if (info.error) return <ErrorBox error={info.error} />
 
-  const enter = async (pid) => {
+  const enter = async (pid, warning) => {
     setSession(code, { pid, pin })
     rememberGroup(code, { name: g.name })
-    nav(`/g/${code}/yo`)
+    nav(`/g/${code}/yo`, warning ? { state: { warning } } : undefined)
   }
 
   const submit = async (e) => {
@@ -38,8 +39,8 @@ export default function GroupEntry() {
     setBusy(true)
     try {
       if (tab === 'new') {
-        const res = await api.joinGroup(code, name, pin)
-        await enter(res.participant_id)
+        const res = await api.joinGroup(code, name, pin, g.mode === 'manual' ? receiver : null)
+        await enter(res.participant_id, res.warning)
       } else {
         await api.participantView(code, who, pin) // valida el PIN
         await enter(who)
@@ -73,9 +74,19 @@ export default function GroupEntry() {
             <Field label="Tu nombre" hint="Como te conoce el grupo">
               <input className="input" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
             </Field>
-            <Field label="Elige un PIN de 4 dígitos" hint="Lo necesitarás para ver a quién te toca. ¡No lo olvides!">
+            <Field label="Elige un PIN de 4 dígitos" hint="Lo necesitarás para entrar desde otro dispositivo. ¡No lo olvides!">
               <PinInput value={pin} onChange={setPin} />
             </Field>
+            {g.mode === 'manual' && (
+              <Field label="¿A quién te tocó regalar?" hint="El sorteo de este grupo ya está hecho. Solo lo verás tú. Si tu persona aún no está en la lista, podrás indicarlo más tarde.">
+                <select className="input" value={receiver} onChange={(e) => setReceiver(e.target.value)}>
+                  <option value="">{g.participants.length ? 'Elegir más tarde…' : 'Aún no hay nadie: lo indicarás más tarde'}</option>
+                  {g.participants.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
           </>
         ) : (
           <>
@@ -101,7 +112,7 @@ export default function GroupEntry() {
           {busy ? 'Un momento…' : tab === 'new' ? 'Unirme al grupo' : 'Entrar'}
         </button>
         {g.status !== 'open' && tab === 'back' && (
-          <p className="text-center text-xs text-stone-400">El sorteo ya está hecho, así que no se pueden unir personas nuevas.</p>
+          <p className="text-center text-xs text-stone-400">El grupo ya está cerrado, así que no se pueden unir personas nuevas.</p>
         )}
       </form>
 

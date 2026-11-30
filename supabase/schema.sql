@@ -43,6 +43,11 @@ create table if not exists public.participants (
   redraw_ok       boolean not null default false,
   created_at      timestamptz not null default now()
 );
+-- Modo del grupo: 'draw' = la app sortea; 'manual' = ya estaba sorteado y
+-- cada participante indica a quién le tocó regalar.
+alter table public.groups add column if not exists mode text not null default 'draw'
+  check (mode in ('draw', 'manual'));
+
 create unique index if not exists participants_group_name_uq
   on public.participants (group_id, lower(name));
 
@@ -210,7 +215,7 @@ create or replace function public._group_json(g public.groups)
 returns jsonb language sql stable
 set search_path = public, extensions as $$
   select jsonb_build_object(
-    'code', g.code, 'name', g.name, 'budget', g.budget,
+    'code', g.code, 'name', g.name, 'mode', g.mode, 'budget', g.budget,
     'event_date', g.event_date, 'location', g.location, 'status', g.status,
     'participants', public._participants_json(g.id)
   );
@@ -237,15 +242,41 @@ begin
   return result;
 end $$;
 
+-- Modo manual: guarda a quién regala un participante. Devuelve un texto
+-- de error, o NULL si todo ha ido bien.
+create or replace function public._set_receiver(p_group uuid, p_giver uuid, p_receiver uuid)
+returns text language plpgsql volatile
+set search_path = public, extensions as $$
+begin
+  if p_receiver is null then
+    delete from public.assignments where giver_id = p_giver;
+    return null;
+  end if;
+  if p_receiver = p_giver then
+    return 'No puedes ser tu propio amigo invisible';
+  end if;
+  if not exists (select 1 from public.participants where id = p_receiver and group_id = p_group) then
+    return 'Esa persona no está en el grupo';
+  end if;
+  if exists (select 1 from public.assignments where receiver_id = p_receiver and giver_id <> p_giver) then
+    return 'Esa persona ya la ha indicado otro participante. Revisad vuestro sorteo o avisad al organizador';
+  end if;
+  delete from public.assignments where giver_id = p_giver;
+  insert into public.assignments (group_id, giver_id, receiver_id) values (p_group, p_giver, p_receiver);
+  return null;
+end $$;
+
 -- ---------------------------------------------------------------------
 --  API pública (RPC)
 -- ---------------------------------------------------------------------
 
 -- Crear grupo. Opcionalmente importa participantes de un grupo anterior
 -- (con su código y token de organizador) y prohíbe repetir sus parejas.
+drop function if exists public.create_group(text, numeric, date, text, text, text);
 create or replace function public.create_group(
   p_name text, p_budget numeric default null, p_event_date date default null,
-  p_location text default null, p_prev_code text default null, p_prev_token text default null)
+  p_location text default null, p_prev_code text default null, p_prev_token text default null,
+  p_mode text default 'draw')
 returns jsonb language plpgsql volatile security definer
 set search_path = public, extensions as $$
 declare
@@ -253,6 +284,9 @@ declare
   prev public.groups;
   new_code text;
 begin
+  if coalesce(p_mode, 'draw') not in ('draw', 'manual') then
+    raise exception 'Modo de grupo no válido';
+  end if;
   if p_prev_code is not null and trim(p_prev_code) <> '' then
     prev := public._admin(p_prev_code, p_prev_token);
   end if;
@@ -262,9 +296,9 @@ begin
     exit when not exists (select 1 from public.groups where code = new_code);
   end loop;
 
-  insert into public.groups (code, admin_token, name, budget, event_date, location, previous_group_id)
+  insert into public.groups (code, admin_token, name, budget, event_date, location, previous_group_id, mode)
   values (new_code, public._random_code(24), trim(p_name), p_budget, p_event_date,
-          nullif(trim(coalesce(p_location, '')), ''), prev.id)
+          nullif(trim(coalesce(p_location, '')), ''), prev.id, coalesce(p_mode, 'draw'))
   returning * into g;
 
   if prev.id is not null then
@@ -298,16 +332,19 @@ begin
   return public._group_json(public._group(p_code));
 end $$;
 
-create or replace function public.join_group(p_code text, p_name text, p_pin text)
+drop function if exists public.join_group(text, text, text);
+create or replace function public.join_group(p_code text, p_name text, p_pin text,
+                                             p_receiver uuid default null)
 returns jsonb language plpgsql volatile security definer
 set search_path = public, extensions as $$
 declare
   g public.groups;
   new_id uuid;
+  warn text;
 begin
   g := public._group(p_code);
   if g.status <> 'open' then
-    raise exception 'El sorteo ya se ha hecho; ya no se puede entrar en este grupo';
+    raise exception 'El grupo ya está cerrado; ya no se puede entrar';
   end if;
   perform public._check_pin(p_pin);
   if trim(coalesce(p_name, '')) = '' then raise exception 'Escribe tu nombre'; end if;
@@ -318,7 +355,31 @@ begin
   insert into public.participants (group_id, name, pin_hash)
   values (g.id, trim(p_name), crypt(p_pin, gen_salt('bf', 8)))
   returning id into new_id;
-  return jsonb_build_object('participant_id', new_id);
+  if g.mode = 'manual' and p_receiver is not null then
+    warn := public._set_receiver(g.id, new_id, p_receiver);
+  end if;
+  return jsonb_build_object('participant_id', new_id, 'warning', warn);
+end $$;
+
+-- Modo manual: el participante indica (o cambia) a quién le tocó regalar.
+create or replace function public.set_my_receiver(p_code text, p_pid uuid, p_pin text, p_receiver uuid)
+returns jsonb language plpgsql volatile security definer
+set search_path = public, extensions as $$
+declare
+  g public.groups;
+  p public.participants;
+  err text;
+begin
+  p := public._auth(p_code, p_pid, p_pin);
+  if p.id is null then return jsonb_build_object('error', 'PIN incorrecto'); end if;
+  g := public._group(p_code);
+  if g.mode <> 'manual' then raise exception 'En este grupo el sorteo lo hace la app'; end if;
+  if g.status <> 'open' then
+    raise exception 'El organizador ya ha cerrado el grupo; pídele que lo reabra para cambiarlo';
+  end if;
+  err := public._set_receiver(g.id, p.id, p_receiver);
+  if err is not null then raise exception '%', err; end if;
+  return jsonb_build_object('ok', true);
 end $$;
 
 create or replace function public.participant_view(p_code text, p_pid uuid, p_pin text)
@@ -336,7 +397,7 @@ begin
   if p.id is null then return jsonb_build_object('error', 'PIN incorrecto'); end if;
   g := public._group(p_code);
 
-  if g.status in ('drawn', 'revealed') then
+  if g.status in ('drawn', 'revealed') or g.mode = 'manual' then
     select r.* into t from public.assignments a
       join public.participants r on r.id = a.receiver_id
      where a.giver_id = p.id;
@@ -507,6 +568,7 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object(
                'id', id, 'name', name, 'viewed', viewed, 'bought', bought,
                'redraw_ok', redraw_ok, 'locked', failed_attempts >= 10,
+               'has_target', exists (select 1 from public.assignments a where a.giver_id = participants.id),
                'wishlist_count', jsonb_array_length(wishlist)) order by created_at), '[]'::jsonb)
       from public.participants where group_id = g.id),
     'exclusions', (
@@ -576,7 +638,10 @@ begin
   if g.status = 'revealed' then raise exception 'El grupo ya está revelado'; end if;
   delete from public.participants where id = p_pid and group_id = g.id;
   if not found then raise exception 'Participante no encontrado'; end if;
-  if g.status in ('drawn', 'redraw') then
+  if g.mode = 'manual' then
+    -- sus parejas desaparecen; el grupo se reabre para que se corrija a mano
+    update public.groups set status = 'open' where id = g.id;
+  elsif g.status in ('drawn', 'redraw') then
     delete from public.assignments where group_id = g.id;
     delete from public.messages    where group_id = g.id;
     update public.participants set redraw_ok = false where group_id = g.id;
@@ -605,6 +670,9 @@ set search_path = public, extensions as $$
 declare g public.groups;
 begin
   g := public._admin(p_code, p_token);
+  if g.mode = 'manual' then
+    raise exception 'Este grupo ya tiene el sorteo hecho; cada participante indica su amigo invisible';
+  end if;
   if g.status = 'redraw' then
     if exists (select 1 from public.participants where group_id = g.id and not redraw_ok) then
       raise exception 'Todavía no han aceptado todos el re-sorteo';
@@ -616,6 +684,59 @@ begin
     raise exception 'Con estas exclusiones no hay ningún sorteo posible. Quita alguna e inténtalo de nuevo';
   end if;
   update public.groups set status = 'drawn' where id = g.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.admin_set_mode(p_code text, p_token text, p_mode text)
+returns jsonb language plpgsql volatile security definer
+set search_path = public, extensions as $$
+declare g public.groups;
+begin
+  g := public._admin(p_code, p_token);
+  if p_mode not in ('draw', 'manual') then raise exception 'Modo de grupo no válido'; end if;
+  if g.status <> 'open' then
+    raise exception 'Solo se puede cambiar el modo antes de cerrar el sorteo';
+  end if;
+  if g.mode = p_mode then return jsonb_build_object('ok', true); end if;
+  delete from public.assignments where group_id = g.id;
+  delete from public.messages    where group_id = g.id;
+  update public.groups set mode = p_mode where id = g.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Modo manual: cuando todos han indicado a quién regalan, se cierra el grupo.
+create or replace function public.admin_close_manual(p_code text, p_token text)
+returns jsonb language plpgsql volatile security definer
+set search_path = public, extensions as $$
+declare
+  g public.groups;
+  n int;
+  pending int;
+begin
+  g := public._admin(p_code, p_token);
+  if g.mode <> 'manual' then raise exception 'Este grupo usa el sorteo de la app'; end if;
+  if g.status <> 'open' then raise exception 'El grupo ya está cerrado'; end if;
+  select count(*) into n from public.participants where group_id = g.id;
+  if n < 3 then raise exception 'Hacen falta al menos 3 participantes'; end if;
+  select count(*) into pending from public.participants p
+   where p.group_id = g.id and not exists (select 1 from public.assignments a where a.giver_id = p.id);
+  if pending > 0 then
+    raise exception 'Faltan % persona(s) por indicar a quién regalan', pending;
+  end if;
+  update public.groups set status = 'drawn' where id = g.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Modo manual: reabrir para corregir algo.
+create or replace function public.admin_reopen(p_code text, p_token text)
+returns jsonb language plpgsql volatile security definer
+set search_path = public, extensions as $$
+declare g public.groups;
+begin
+  g := public._admin(p_code, p_token);
+  if g.mode <> 'manual' then raise exception 'Solo se pueden reabrir grupos con el sorteo ya hecho fuera de la app'; end if;
+  if g.status <> 'drawn' then raise exception 'El grupo no está cerrado'; end if;
+  update public.groups set status = 'open' where id = g.id;
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -636,9 +757,10 @@ end $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 
 grant execute on function
-  public.create_group(text, numeric, date, text, text, text),
+  public.create_group(text, numeric, date, text, text, text, text),
   public.group_info(text),
-  public.join_group(text, text, text),
+  public.join_group(text, text, text, uuid),
+  public.set_my_receiver(text, uuid, text, uuid),
   public.participant_view(text, uuid, text),
   public.mark_viewed(text, uuid, text),
   public.update_wishlist(text, uuid, text, jsonb),
@@ -653,5 +775,8 @@ grant execute on function
   public.admin_remove_participant(text, text, uuid),
   public.admin_reset_pin(text, text, uuid, text),
   public.admin_draw(text, text),
-  public.admin_reveal(text, text)
+  public.admin_reveal(text, text),
+  public.admin_set_mode(text, text, text),
+  public.admin_close_manual(text, text),
+  public.admin_reopen(text, text)
 to anon, authenticated;

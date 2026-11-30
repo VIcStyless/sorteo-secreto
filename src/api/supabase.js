@@ -23,9 +23,13 @@ export function createSupabaseApi(url, anonKey) {
         p_location: g.location || null,
         p_prev_code: g.prevCode || null,
         p_prev_token: g.prevToken || null,
+        p_mode: g.mode || 'draw',
       }),
     groupInfo: (code) => rpc('group_info', { p_code: code }),
-    joinGroup: (code, name, pin) => rpc('join_group', { p_code: code, p_name: name, p_pin: pin }),
+    joinGroup: (code, name, pin, receiver) =>
+      rpc('join_group', { p_code: code, p_name: name, p_pin: pin, p_receiver: receiver || null }),
+    setMyReceiver: (code, pid, pin, receiver) =>
+      rpc('set_my_receiver', { ...who(code, pid, pin), p_receiver: receiver || null }),
     participantView: (code, pid, pin) => rpc('participant_view', who(code, pid, pin)),
     markViewed: (code, pid, pin) => rpc('mark_viewed', who(code, pid, pin)),
     updateWishlist: (code, pid, pin, items) =>
@@ -56,5 +60,8 @@ export function createSupabaseApi(url, anonKey) {
       rpc('admin_reset_pin', { ...adm(code, token), p_pid: pid, p_pin: pin }),
     adminDraw: (code, token) => rpc('admin_draw', adm(code, token)),
     adminReveal: (code, token) => rpc('admin_reveal', adm(code, token)),
+    adminSetMode: (code, token, mode) => rpc('admin_set_mode', { ...adm(code, token), p_mode: mode }),
+    adminCloseManual: (code, token) => rpc('admin_close_manual', adm(code, token)),
+    adminReopen: (code, token) => rpc('admin_reopen', adm(code, token)),
   }
 }
