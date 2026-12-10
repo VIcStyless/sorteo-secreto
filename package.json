@@ -2,6 +2,8 @@
   "name": "sorteo-secreto",
   "private": true,
   "version": "1.0.0",
+  "description": "Amigo invisible online: sorteo con exclusiones, listas de deseos y chat anónimo.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
